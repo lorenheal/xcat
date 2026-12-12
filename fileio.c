@@ -98,12 +98,18 @@ void fileio_pipe_run(App *a)
 	size_t out_len, out_cap;
 	char buf[8192];
 	ssize_t n;
+	size_t sa, sb;
+	int had_sel;
 
 	if (a->pipe_len == 0)
 		{
 		fileio_pipe_close(a);
 		return;
 		}
+
+	buf_sel_range(a, &sa, &sb);
+	had_sel = (sa != sb);
+
 	tfd = mkstemp(tmp);
 	if (tfd < 0)
 		{
@@ -112,10 +118,11 @@ void fileio_pipe_run(App *a)
 		return;
 		}
 	{
-	size_t off = 0;
-	while (off < a->len)
+	size_t off = had_sel ? sa : 0;
+	size_t end = had_sel ? sb : a->len;
+	while (off < end)
 		{
-		ssize_t w = write(tfd, a->text + off, a->len - off);
+		ssize_t w = write(tfd, a->text + off, end - off);
 		if (w < 0)
 			{
 			if (errno == EINTR) continue;
@@ -158,18 +165,34 @@ void fileio_pipe_run(App *a)
 	unlink(tmp);
 
 	buf_push_undo(a);
-	buf_ensure(a, out_len + 1);
-	if (out)
-		memcpy(a->text, out, out_len);
-	a->text[out_len] = 0;
-	a->len = out_len;
-	a->cursor = 0;
+
+	if (had_sel)
+		{
+		size_t del = sb - sa;
+		buf_ensure(a, a->len - del + out_len + 1);
+		memmove(a->text + sa + out_len, a->text + sb, a->len - sb);
+		if (out)
+			memcpy(a->text + sa, out, out_len);
+		a->len = a->len - del + out_len;
+		a->text[a->len] = 0;
+		a->cursor = sa + out_len;
+		}
+	else
+		{
+		buf_ensure(a, out_len + 1);
+		if (out)
+			memcpy(a->text, out, out_len);
+		a->text[out_len] = 0;
+		a->len = out_len;
+		a->cursor = 0;
+		}
+
 	buf_clear_sel(a);
 	buf_rebuild_lines(a);
 	free(out);
 	fileio_pipe_close(a);
 	disp_reveal_cursor(a);
-}
+}   
 
 void fileio_save_to(App *a, const char *path)
 {

@@ -8,14 +8,14 @@
 #include "fileio.h"
 #include <string.h>
 
-static const char *file_items[] = { "Open", "Insert", "Save", "Pipe", "Quit" };
-static const char *edit_items[] = { "Cut", "Copy", "Paste" };
+static const char *file_items[] = { "Open", "Insert", "Save", "Quit" };
+static const char *edit_items[] = { "Cut", "Copy", "Paste", "Pipe" };
 static const char *search_items[] = { "Find" };
 
 static Menu menus[] =
 	{
-		{ "File",   file_items,   5 },
-		{ "Edit",   edit_items,   3 },
+		{ "File",   file_items,   4 },
+		{ "Edit",   edit_items,   4 },
 		{ "Search", search_items, 1 },
 	};
 #define NMENUS 3
@@ -148,9 +148,6 @@ void menu_execute(App *a, int mi, int item)
 					file_save(a);
 					break;
 				case 3:
-					fileio_pipe_open(a);
-					break;
-				case 4:
 					file_quit(a);
 					break;
 				}
@@ -167,6 +164,9 @@ void menu_execute(App *a, int mi, int item)
 					break;
 				case 2:
 					clip_request_paste(a, a->xa_clip);
+					break;
+				case 3:
+					fileio_pipe_open(a);
 					break;
 				}
 			break;
