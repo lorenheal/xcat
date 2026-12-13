@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "xcat.h"
+#include "help.h"
 #include "buffer.h"
 #include "display.h"
 #include "find.h"
@@ -14,6 +15,7 @@
 #include <string.h>
 #include <errno.h>
 #include <unistd.h>
+#include <getopt.h>
 
 const char *menu_label(int);
 int menu_nitems(int i);
@@ -63,35 +65,47 @@ int x_io_error(Display *d)
 }
 
 void usage(void)
-{
+	{
 	fprintf(stderr,
-	        "usage: " APP_NAME " [-t title] [-fn font] [-g WxH] [file ...]\n"
-	        "\n"
-	        "Concatenate the named files (or stdin if none are given; \"-\" means\n"
-	        "stdin) into an X11 editor. OK writes the buffer to stdout and exits 0.\n"
-	        "Cancel reports failure on the controlling terminal and exits 1.\n"
-	        "\n"
-	        "Keys: arrows, Home/End, PgUp/PgDn, Shift+arrows select,\n"
-	        "Ctrl+A select all, Ctrl+C/X/V clipboard, Ctrl+Z undo,\n"
-	        "Ctrl+F find, Ctrl+Enter or Ctrl+S accept, Esc cancel.\n");
-}
+		"Like cat(1), concatenate the named files (or stdin if none are given;"
+		"\"-\" means\n"
+		"stdin) into a simple text editor. OK writes the buffer to stdout and exits 0.\n"
+		"Cancel reports failure on the controlling terminal and exits 1.\n"
+		"\n"
+		"Keys: arrows, Home/End, PgUp/PgDn, Shift+arrows select,\n"
+		"Ctrl+A select all, Ctrl+C/X/V clipboard, Ctrl+Z undo,\n"
+		"Ctrl+F find, Ctrl+Enter or Ctrl+S accept, Esc cancel.\n");
+	}
 
 void accept(App *a)
-{
-	size_t off = 0;
-	while (off < a->len)
+	{
+	if(!a)
+		diagnose(DIAG_FATAL, DBG_APP,"accept",0,0,"NULL App structure");
+	else
 		{
-		ssize_t n = write(STDOUT_FILENO, a->text + off, a->len - off);
-		if (n < 0)
+		if (a->output_file)
 			{
-			if (errno == EINTR)
-				continue;
-			die("write to stdout failed", 2);
+			if (fileio_save_to(a, a->output_file) != 0)
+				die("cannot write output file", 2);
 			}
-		off += (size_t)n;
+		else
+			{
+			/* existing stdout write loop */
+			size_t off = 0;
+			while (off < a->len)
+				{
+				ssize_t n = write(STDOUT_FILENO, a->text + off, a->len - off);
+				if (n < 0)
+					{
+					if (errno == EINTR) continue;
+					die("write to stdout failed", 2);
+					}
+				off += (size_t)n;
+				}
+			}
+		a->exit_kind = 0;
 		}
-	a->exit_kind = 0;
-}
+	}
 
 void cancel(App *a)
 {
@@ -372,101 +386,175 @@ static void run(App *a)
 
 /* --- main --- */
 
+    
+unsigned int debug_mask = 0;
+
+extern unsigned int error_count; /* shared with main() */
+
+enum { OPT_HELP=63, OPT_TITLE = 256, OPT_HEADLESS, OPT_VERSION };
+
+
+static const Option opttable[] = {
+    { "n", "number",           "",    "number all output lines" },
+    { "b", "number-nonblank",  "",    "number nonempty output lines" },
+    { "e", "show-ends",        "",    "display $ at end of each line" },
+    { "E", "show-ends",        "",    "display $ at end of each line" },
+    { "t", "show-tabs",        "",    "display TAB as ^I" },
+    { "T", "show-tabs",        "",    "display TAB as ^I" },
+    { "v", "show-nonprinting", "",    "use ^ and M- notation" },
+    { "s", "squeeze-blank",    "",    "suppress repeated empty lines" },
+    { "A", "show-all",         "",    "equivalent to -vET" },
+    { "f", "font",             "font", "Xft font to use" },
+    { "o", "outfile",         "filename", "output file instead of stdout" },
+    { "g", "geometry",         "WxH", "window size" },
+    { "",  "title",            "title","window title" },
+    { "",  "headless",         "",    "bypass editor, passthrough" },
+    { "h", "help",             "",    "display this help" },
+    { "",  "version",          "",    "output version" },
+    { NULL, NULL, NULL, NULL }
+};
+
 int main(int argc, char **argv)
 {
-	int i;
-	int title_set = 0;
-	char **files = NULL;
-	int nfiles = 0;
-	App a;
+    int opt, i, nlong = 0;
+    int title_set = 0;
+    char **files = NULL;
+    int nfiles = 0;
+    App a;
 
-	memset(&a, 0, sizeof a);
-	a.menu_open = -1;
-	a.menu_hot = -1;
-	a.win_w = 760;
-	a.win_h = 520;
-	a.char_w = 8;
-	a.line_h = 16;
-	a.ascent = 12;
-	a.caret_on = 1;
-	a.title = "xcat";
-	a.font_name = "monospace:size=13";
-	a.exit_kind = -1;
+    memset(&a, 0, sizeof a);
+    a.menu_open = -1;
+    a.menu_hot = -1;
+    a.win_w = 760;
+    a.win_h = 520;
+    a.char_w = 8;
+    a.line_h = 16;
+    a.ascent = 12;
+    a.caret_on = 1;
+    a.title = "xcat";
+    a.font_name = "monospace:size=13";
+    a.exit_kind = -1;
 
-	setlocale(LC_ALL, "");
-	XSetLocaleModifiers("");
+    setlocale(LC_ALL, "");
+    XSetLocaleModifiers("");
+	char *optstring = buildOptString(opttable);
+    struct option *long_opts = buildLongOptions(opttable, &nlong);
 
-	for (i = 1; i < argc; i++)
-		{
-		if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0)
-			{
-			usage();
-			return 0;
-			}
-		if (strcmp(argv[i], "-t") == 0 && i + 1 < argc)
-			{
-			a.title = argv[++i];
-			title_set = 1;
+
+    while ((opt = getopt_long(argc, argv, optstring, long_opts, NULL)) != -1)
+        switch (opt)
+        {
+        case 'o':
+			a.output_file = optarg;
 			continue;
-			}
-		if (strcmp(argv[i], "-fn") == 0 && i + 1 < argc)
-			{
-			a.font_name = argv[++i];
-			continue;
-			}
-		if (strcmp(argv[i], "-g") == 0 && i + 1 < argc)
-			{
-			int w, h;
-			if (sscanf(argv[++i], "%dx%d", &w, &h) == 2 && w >= 200 && h >= 160)
-				{
-				a.win_w = w;
-				a.win_h = h;
-				}
-			else
-				die("bad geometry, want WIDTHxHEIGHT", 2);
-			continue;
-			}
-		if (strcmp(argv[i], "--") == 0)
-			{
-			i++;
-			break;
-			}
-		if (argv[i][0] == '-' && argv[i][1] != '\0')
-			{
-			usage();
-			return 2;
-			}
-		files = xrealloc(files, (size_t)(nfiles + 1) * sizeof *files);
-		files[nfiles++] = argv[i];
-		}
-	for (; i < argc; i++)
-		{
-		files = xrealloc(files, (size_t)(nfiles + 1) * sizeof *files);
-		files[nfiles++] = argv[i];
-		}
-	if (!title_set && nfiles == 1 && strcmp(files[0], "-") != 0)
-		a.title = files[0];
-	else if (!title_set && nfiles > 1)
-		a.title = "xcat";
-	for (i = 0; i < nfiles; i++)
-		if (strcmp(files[i], "-") != 0)
-			{
-			a.first_file = files[i];
-			break;
-			}
+        case 'f':
+            a.font_name = optarg;
+            continue;
+        case 'g':
+            {
+            int w, h;
+            if (sscanf(optarg, "%dx%d", &w, &h) == 2 && w >= 200 && h >= 160)
+                {
+                a.win_w = w;
+                a.win_h = h;
+                }
+            else
+                die("bad geometry, want WIDTHxHEIGHT", 2);
+            continue;
+            }
+        case OPT_TITLE:
+            a.title = optarg;
+            title_set = 1;
+            continue;
+        case OPT_HEADLESS:
+            a.headless = 1;
+            continue;
+        case OPT_VERSION:
+            fprintf(stderr, APP_NAME " 0.1\n");
+            return 0;
+        /* cat display flags — set editor rendering hints */
+        case 'n':  a.show_linenos = 1;              continue;
+        case 'b':  a.show_linenos = 2;              continue;  /* skip blanks */
+        case 'E':  a.show_ends = 1;                 continue;
+        case 'e':  a.show_ends = 1;                 continue;
+        case 'T':  a.show_tabs = 1;                 continue;
+        case 't':  a.show_tabs = 1;                 continue;
+        case 'v':  a.show_nonprinting = 1;          continue;
+        case 'A':  a.show_ends = 1; a.show_tabs = 1;
+                   a.show_nonprinting = 1;          continue;
+        /* cat transform — applied to buffer on load */
+        case 's':  a.squeeze_blank = 1;             continue;
+        /* accepted, ignored */
+        case 'u':
+            continue;
+        case OPT_HELP:
+        case 'h':
+			nhelp(APP_NAME, opttable), 
+			usage(); 
+            a.headless = 1;
+			return 1;
+			break;/* never reached */
+        default:
+            usage();
+            a.headless = 1;
+            return 2;
+			break; /* never reached */
+        }
 
-	fileio_load_inputs(&a, nfiles, files);
-	free(files);
-	buf_rebuild_lines(&a);
-	a.cursor = 0;
-	a.anchor = 0;
-	a.pref_col = 0;
-	a.top_line = 0;
-	a.xoff = 0;
+    /* collect file arguments (getopt_long handles -- automatically) */
+    for (i = optind; i < argc; i++)
+        {
+        files = xrealloc(files, (size_t)(nfiles + 1) * sizeof *files);
+        files[nfiles++] = argv[i];
+        }
 
-	disp_open_ui(&a);
-	disp_reveal_cursor(&a);
-	run(&a);
-	XCloseDisplay(a.dpy);
-	return a.exit_kind == 0 ? 0 : 1;
-}   
+    if (!title_set && nfiles == 1 && strcmp(files[0], "-") != 0)
+        a.title = files[0];
+    else if (!title_set && nfiles > 1)
+        a.title = "xcat";
+
+    for (i = 0; i < nfiles; i++)
+        if (strcmp(files[i], "-") != 0)
+            {
+            a.first_file = files[i];
+            break;
+            }
+
+    fileio_load_inputs(&a, nfiles, files);
+    free(files);
+	free(optstring);
+	free(long_opts);
+    buf_rebuild_lines(&a);
+    a.cursor = 0;
+    a.anchor = 0;
+    a.pref_col = 0;
+    a.top_line = 0;
+    a.xoff = 0;
+
+    /* apply -s as a buffer transform (undoable) */
+    if (a.squeeze_blank)
+        fileio_pipe_cmd(&a, "cat -s");
+
+    /* headless: skip the editor entirely */
+    if (a.headless)
+        {
+        accept(&a);
+        return 0;
+        }
+
+    /* try display; fall back to passthrough if unavailable */
+    a.dpy = XOpenDisplay(NULL);
+    if (!a.dpy)
+        {
+        tty_msg("no display, falling back to passthrough");
+        accept(&a);
+        return 0;
+        }
+
+    disp_open_ui(&a);
+    disp_reveal_cursor(&a);
+    run(&a);
+    XCloseDisplay(a.dpy);
+    return a.exit_kind == 0 ? 0 : 1;
+}
+

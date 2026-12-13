@@ -1,0 +1,1 @@
+-o filename added. Long options mostly working; need --help display.

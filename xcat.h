@@ -41,7 +41,8 @@ typedef struct {
     int nitems;
 } Menu;
 
-typedef struct {
+typedef struct 
+	{
     /* X11 */
     Display *dpy;
     int scr;
@@ -76,6 +77,14 @@ typedef struct {
 
     size_t *lines;
     size_t nlines, lines_cap;
+	
+	/* cat-compatible display flags */
+	int show_linenos;       /* 0=off, 1=all, 2=nonblank */
+	int show_ends;          /* draw $ at EOL */
+	int show_tabs;          /* draw ^I for tabs */
+	int show_nonprinting;   /* draw ^X / M-X */
+	int squeeze_blank;      /* applied on load via pipe */
+	int headless;           /* skip editor, passthrough */
 
     /* Undo */
     Snap undo_stack[UNDO_MAX];
@@ -110,7 +119,10 @@ typedef struct {
     char *title;
     const char *font_name;
     int exit_kind;
-} App;
+	char *output_file; /* NULL for stdout */
+
+	} 
+	App;
 
 /* --- utf8.c --- */
 int utf8_len(const unsigned char *s, size_t avail);
@@ -186,7 +198,8 @@ void fileio_load_inputs(App *a, int nfiles, char **files);
 void fileio_pipe_open(App *a);
 void fileio_pipe_close(App *a);
 void fileio_pipe_run(App *a);
-void fileio_save_to(App *a, const char *path);
+void fileio_pipe_cmd(App *a, const char *cmd);
+int fileio_save_to(App *a, const char *path);
 
 /* --- input.c --- */
 void input_handle_key(App *a, XKeyEvent *ev);

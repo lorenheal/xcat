@@ -88,6 +88,76 @@ void fileio_pipe_close(App *a)
 	disp_layout(a);
 }
 
+void fileio_pipe_cmd(App *a, const char *cmd)
+{
+    char tmp[] = "/tmp/xcatXXXXXX";
+    int tfd;
+    FILE *p;
+    char *out;
+    size_t out_len, out_cap;
+    char buf[8192];
+    ssize_t n;
+
+    /* 1. write current buffer to a temp file */
+    tfd = mkstemp(tmp);
+    if (tfd < 0)
+        return;
+    {
+        size_t off = 0;
+        while (off < a->len)
+            {
+            ssize_t w = write(tfd, a->text + off, a->len - off);
+            if (w < 0)
+                {
+                if (errno == EINTR) continue;
+                close(tfd);
+                unlink(tmp);
+                return;
+                }
+            off += (size_t)w;
+            }
+    }
+    close(tfd);
+
+    /* 2. run the command with the temp file as stdin */
+    p = popen(cmd, "r");
+    if (!p)
+        {
+        unlink(tmp);
+        return;
+        }
+
+    /* 3. read all of stdout into a buffer */
+    out = NULL;
+    out_len = 0;
+    out_cap = 0;
+    while ((n = fread(buf, 1, sizeof buf, p)) > 0)
+        {
+        if (out_len + (size_t)n + 1 > out_cap)
+            {
+            out_cap = out_cap ? out_cap * 2 : 4096;
+            while (out_cap < out_len + (size_t)n + 1)
+                out_cap *= 2;
+            out = xrealloc(out, out_cap);
+            }
+        memcpy(out + out_len, buf, (size_t)n);
+        out_len += (size_t)n;
+        }
+    pclose(p);
+    unlink(tmp);
+
+    /* 4. push undo, then replace buffer with the result */
+    buf_push_undo(a);
+    buf_ensure(a, out_len + 1);
+    memcpy(a->text, out ? out : "", out_len);
+    a->text[out_len] = 0;
+    a->len = out_len;
+    a->cursor = 0;
+    free(out);
+
+    buf_rebuild_lines(a);
+}
+
 void fileio_pipe_run(App *a)
 {
 	char tmp[] = "/tmp/xcatXXXXXX";
@@ -194,8 +264,9 @@ void fileio_pipe_run(App *a)
 	disp_reveal_cursor(a);
 }   
 
-void fileio_save_to(App *a, const char *path)
-{
+int fileio_save_to(App *a, const char *path)
+	{
+	int ret = 0;
 	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	if (fd >= 0)
 		{
@@ -212,9 +283,15 @@ void fileio_save_to(App *a, const char *path)
 			off += (size_t)n;
 			}
 		close(fd);
-		if (off == a->len)
-			tty_msg("saved");
+		/*	if (off == a->len)
+				tty_msg("saved"); */
 		}
 	else
+		{
 		tty_msg(strerror(errno));
-}   
+		ret = -1;
+		}
+	return(ret);
+	}
+
+
