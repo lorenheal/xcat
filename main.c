@@ -11,6 +11,7 @@
 #include "fileio.h"
 #include "input.h"
 #include "menu.h"
+#include <fontconfig/fontconfig.h>
 #include <locale.h>
 #include <string.h>
 #include <errno.h>
@@ -19,6 +20,9 @@
 
 const char *menu_label(int);
 int menu_nitems(int i);
+
+int table_self_test(const Option *opttable);
+
 
 /* --- shared helpers (declared in xcat.h) --- */
 
@@ -113,7 +117,33 @@ void cancel(App *a)
 		fprintf(stderr, APP_NAME ": cancelled\n");
 	a->exit_kind = 1;
 }
+static size_t parse_size(const char *s)
+{
+    size_t v = strtoul(s, NULL, 10);
+    char suf = s[strcspn(s, "KMGkmg")];
+    if (suf == 'K' || suf == 'k') v <<= 10;
+    else if (suf == 'M' || suf == 'm') v <<= 20;
+    else if (suf == 'G' || suf == 'g') v <<= 30;
+    return v ? v : (64u << 20);
+}   
 
+static void list_fonts(void)
+	{
+	FcInit();
+	FcObjectSet *os = FcObjectSetBuild(FC_FAMILY, NULL);
+	FcPattern *pat = FcPatternCreate();
+	FcFontSet *fs = FcFontList(NULL, pat, os);
+	printf("Available font families:\n");
+	for (int i = 0; i < fs->nfont; i++)
+		{
+		FcChar8 *name;
+		if (FcPatternGetString(fs->fonts[i], FC_FAMILY, 0, &name) == FcResultMatch)
+			printf("  %s\n", (const char *)name);
+		}
+	FcFontSetDestroy(fs);
+	FcObjectSetDestroy(os);
+	FcPatternDestroy(pat);
+	}
 
 /* --- event loop --- */
 
@@ -391,32 +421,51 @@ unsigned int debug_mask = 0;
 
 extern unsigned int error_count; /* shared with main() */
 
-enum { OPT_HELP=63, OPT_TITLE = 256, OPT_HEADLESS, OPT_VERSION };
+/* keep these ordered by the table below, 
+* just the empty first field entries 
+*/
 
+enum {
+	OPT_LIST_FONTS=256, 
+	OPT_TITLE, 
+	OPT_ALLOW_DEV, 
+	OPT_VERSION, 
+	OPT_TIMEOUT,
+	OPT_GEN_TESTS,
+/* And keep OPT_END at the end; functions check it for EOF. */
+	OPT_END
+	};
 
 static const Option opttable[] = {
-    { "n", "number",           "",    "number all output lines" },
-    { "b", "number-nonblank",  "",    "number nonempty output lines" },
-    { "e", "show-ends",        "",    "display $ at end of each line" },
-    { "E", "show-ends",        "",    "display $ at end of each line" },
-    { "t", "show-tabs",        "",    "display TAB as ^I" },
-    { "T", "show-tabs",        "",    "display TAB as ^I" },
-    { "v", "show-nonprinting", "",    "use ^ and M- notation" },
-    { "s", "squeeze-blank",    "",    "suppress repeated empty lines" },
-    { "A", "show-all",         "",    "equivalent to -vET" },
-    { "f", "font",             "font", "Xft font to use" },
-    { "o", "outfile",         "filename", "output file instead of stdout" },
-    { "g", "geometry",         "WxH", "window size" },
-    { "",  "title",            "title","window title" },
-    { "",  "headless",         "",    "bypass editor, passthrough" },
-    { "h", "help",             "",    "display this help" },
-    { "",  "version",          "",    "output version" },
+    { "o", "outfile",          "filename", "output file instead of stdout" },
+    { "h", "help",             "",         "display this help" },
+    { "q", "headless",         "",         "bypass editor, passthrough" },
+    { "n", "number",           "",         "number all output lines" },
+    { "b", "number-nonblank",  "",         "number nonempty output lines" },
+    { "v", "show-nonprinting", "",         "use ^ and M- notation" },
+	{ "e", "show-ends",        "",         "equivalent to -vE" },
+	{ "E", "show-ends",        "",         "display $ at end of each line" },
+	{ "t", "show-tabs",        "",         "equivalent to -vT" },
+	{ "T", "show-tabs",        "",         "display TAB as ^I" },
+    { "s", "squeeze-blank",    "",         "suppress repeated empty lines" },
+    { "A", "show-all",         "",         "equivalent to -vET" },
+	{ "m", "max-size",         "SIZE",     "max buffer size (K, M, G suffixes)" },
+    { "f", "font",             "font",     "Xft font to use:'monospace:size=13'" },
+    { "g", "geometry",         "WxH",      "window size" },
+	{ "",  "list-fonts",       "",         "list available fonts and exit" },
+    { "",  "title",            "title",    "window title" },
+	{ "",  "allow-devices",    "",         "permit reading from device files" },
+    { "",  "version",          "",         "output version" },
+	{ "",  "timeout",          "SECS",     "max seconds to wait for input EOF" },
+    { "", "gen-tests",        "",         "generate bash test skeleton" },
+    { "u", "",                 "",         "ignored (POSIX cat(1) compat)" },
     { NULL, NULL, NULL, NULL }
 };
 
 int main(int argc, char **argv)
 {
     int opt, i, nlong = 0;
+	int ret = 0;
     int title_set = 0;
     char **files = NULL;
     int nfiles = 0;
@@ -438,8 +487,7 @@ int main(int argc, char **argv)
     setlocale(LC_ALL, "");
     XSetLocaleModifiers("");
 	char *optstring = buildOptString(opttable);
-    struct option *long_opts = buildLongOptions(opttable, &nlong);
-
+    struct option *long_opts = buildLongOptions(opttable, &nlong, OPT_END);
 
     while ((opt = getopt_long(argc, argv, optstring, long_opts, NULL)) != -1)
         switch (opt)
@@ -462,43 +510,50 @@ int main(int argc, char **argv)
                 die("bad geometry, want WIDTHxHEIGHT", 2);
             continue;
             }
+			case OPT_LIST_FONTS:
+				list_fonts();
+				continue;
         case OPT_TITLE:
             a.title = optarg;
             title_set = 1;
             continue;
-        case OPT_HEADLESS:
+		case 'q':
             a.headless = 1;
             continue;
         case OPT_VERSION:
             fprintf(stderr, APP_NAME " 0.1\n");
             return 0;
         /* cat display flags — set editor rendering hints */
-        case 'n':  a.show_linenos = 1;              continue;
-        case 'b':  a.show_linenos = 2;              continue;  /* skip blanks */
-        case 'E':  a.show_ends = 1;                 continue;
-        case 'e':  a.show_ends = 1;                 continue;
-        case 'T':  a.show_tabs = 1;                 continue;
-        case 't':  a.show_tabs = 1;                 continue;
-        case 'v':  a.show_nonprinting = 1;          continue;
-        case 'A':  a.show_ends = 1; a.show_tabs = 1;
-                   a.show_nonprinting = 1;          continue;
+        case 'n': a.show_linenos = 1;              continue;
+        case 'b': a.show_linenos = 2;              continue;  /* skip blanks */
+		case 'e': a.show_nonprinting = 1; a.show_ends = 1;   continue;
+		case 'E': a.show_ends = 1;                 continue;
+		case 't': a.show_nonprinting = 1; a.show_tabs = 1;     continue;
+		case 'T': a.show_tabs = 1;                 continue;
+        case 'v': a.show_nonprinting = 1;          continue;
+        case 'A': a.show_ends = 1; a.show_tabs = 1;
+                  a.show_nonprinting = 1;          continue;
         /* cat transform — applied to buffer on load */
-        case 's':  a.squeeze_blank = 1;             continue;
+        case 's': a.squeeze_blank = 1;             continue;
+		case 'm': a.max_size = parse_size(optarg);  continue;
         /* accepted, ignored */
         case 'u':
             continue;
-        case OPT_HELP:
+        case OPT_GEN_TESTS: gen_test_bash(APP_NAME, opttable);
+			ret = table_self_test(opttable);
+			a.headless = 1;
+            break;
         case 'h':
 			nhelp(APP_NAME, opttable), 
 			usage(); 
             a.headless = 1;
-			return 1;
-			break;/* never reached */
+			ret=1;
+			break;
         default:
             usage();
             a.headless = 1;
-            return 2;
-			break; /* never reached */
+            ret = 2;
+			break; 
         }
 
     /* collect file arguments (getopt_long handles -- automatically) */
@@ -538,6 +593,11 @@ int main(int argc, char **argv)
     /* headless: skip the editor entirely */
     if (a.headless)
         {
+		/* silly GNU cat transformations */
+		if (a.squeeze_blank)
+			fileio_pipe_cmd(&a, "cat -s");
+	    if (a.show_linenos || a.show_ends || a.show_tabs || a.show_nonprinting)
+			cat_format(&a); 
         accept(&a);
         return 0;
         }
@@ -555,6 +615,81 @@ int main(int argc, char **argv)
     disp_reveal_cursor(&a);
     run(&a);
     XCloseDisplay(a.dpy);
-    return a.exit_kind == 0 ? 0 : 1;
+    return (a.exit_kind || ret) == 0 ? 0 : 1  ; 
 }
 
+
+/* self-test: run at startup or via a --self-test flag */
+int table_self_test(const Option *opttable)
+{
+    int errors = 0;
+
+    /* 1. no duplicate short flags */
+    for (int i = 0; opttable[i].flag; i++)
+        for (int j = i + 1; opttable[j].flag; j++)
+            if (opttable[i].flag[0] && opttable[i].flag[0] == opttable[j].flag[0])
+            {
+                fprintf(stderr, "table: duplicate short flag '%c'\n",
+                        opttable[i].flag[0]);
+                errors++;
+            }
+
+    /* 2. no NULL longname in the middle (would truncate struct option) */
+    for (int i = 0; opttable[i].flag; i++)
+        if (!opttable[i].longname)
+        {
+            fprintf(stderr, "table: entry %d has NULL longname "
+                    "(will truncate long-option array)\n", i);
+            errors++;
+        }
+
+    /* 3. buildLongOptions: vals for long-only entries must be sequential from 256 */
+    int nlong = 0;
+    struct option *lo = buildLongOptions(opttable, &nlong, OPT_END);
+    int expected = 256;
+    for (int i = 0; i < nlong; i++)
+    {
+        if (!lo[i].name)
+        {
+            fprintf(stderr, "buildLongOptions: NULL name at index %d "
+                    "(array truncated early)\n", i);
+            errors++;
+            break;
+        }
+        if (!opttable[i].flag[0])  /* long-only entry */
+        {
+            if (lo[i].val != expected)
+            {
+                fprintf(stderr, "buildLongOptions: %s got val %d, "
+                        "expected %d (enum out of sync?)\n",
+                        lo[i].name, lo[i].val, expected);
+                errors++;
+            }
+            expected++;
+        }
+    }
+    /* 4. terminator present */
+    if (lo[nlong].name != NULL)
+    {
+        fprintf(stderr, "buildLongOptions: missing NULL terminator\n");
+        errors++;
+    }
+    free(lo);
+
+    /* 5. buildOptString: every short flag in the table must appear in the string */
+    char *os = buildOptString(opttable);
+    for (int i = 0; opttable[i].flag; i++)
+    {
+        if (!opttable[i].flag[0]) continue;
+        char search[3] = { opttable[i].flag[0], 0, 0 };
+        if (!strstr(os, search))
+        {
+            fprintf(stderr, "buildOptString: '%c' missing from \"%s\"\n",
+                    opttable[i].flag[0], os);
+            errors++;
+        }
+    }
+    free(os);
+
+    return errors;
+}

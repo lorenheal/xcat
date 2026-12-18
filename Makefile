@@ -2,9 +2,9 @@ PROG=xcat
 
 CC      = cc
 CFLAGS  = -ggdb -std=c11 -Wall -Wextra -O2 -D_XOPEN_SOURCE=700 \
-          $(shell pkg-config --cflags x11 xft)
+          $(shell pkg-config --cflags x11 xft fontconfig)
 
-LDLIBS  = $(shell pkg-config --libs x11 xft)   
+LDLIBS  = $(shell pkg-config --libs x11 xft fontconfig)   
 
 HDRS = xcat.h buffer.h utf8.h display.h menu.h find.h \
        filepicker.h clipboard.h fileio.h  help.h input.h

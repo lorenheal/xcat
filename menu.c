@@ -10,15 +10,20 @@
 
 static const char *file_items[] = { "Open", "Insert", "Save", "Quit" };
 static const char *edit_items[] = { "Cut", "Copy", "Paste", "Pipe" };
+static const char *view_items[] = { "Number Lines", "Number Nonblank", "Show Ends",
+    "Show Tabs", "Show Nonprinting", "Show All" };
 static const char *search_items[] = { "Find" };
 
 static Menu menus[] =
 	{
 		{ "File",   file_items,   4 },
 		{ "Edit",   edit_items,   4 },
+		{ "View",   view_items,   6 },
 		{ "Search", search_items, 1 },
 	};
-#define NMENUS 3
+
+#define NMENUS 4
+
 
 const char *menu_label(int i)
 {
@@ -170,7 +175,20 @@ void menu_execute(App *a, int mi, int item)
 					break;
 				}
 			break;
-		case 2: /* Search */
+		case 2: /* View */
+			switch (item) 
+				{
+				case 0: a->show_linenos = (a->show_linenos == 1) ? 0 : 1; break;
+				case 1: a->show_linenos = (a->show_linenos == 2) ? 0 : 2; break;
+				case 2: a->show_ends = !a->show_ends; break;
+				case 3: a->show_tabs = !a->show_tabs; break;
+				case 4: a->show_nonprinting = !a->show_nonprinting; break;
+				case 5: a->show_linenos = 1; a->show_ends = 1;
+						a->show_tabs = 1; a->show_nonprinting = 1; break;
+				}
+			disp_draw_all(a);
+			break;   
+		case 3: /* Search */
 			switch (item)
 				{
 				case 0:

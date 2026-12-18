@@ -83,6 +83,9 @@ typedef struct
 	int show_ends;          /* draw $ at EOL */
 	int show_tabs;          /* draw ^I for tabs */
 	int show_nonprinting;   /* draw ^X / M-X */
+	size_t max_size;        /* default 64 << 20 */
+	int allow_devices;      /* 0 = refuse, 1 = allow */
+	int timeout_secs;       /* 0 = no timeout */
 	int squeeze_blank;      /* applied on load via pipe */
 	int headless;           /* skip editor, passthrough */
 
@@ -200,6 +203,7 @@ void fileio_pipe_close(App *a);
 void fileio_pipe_run(App *a);
 void fileio_pipe_cmd(App *a, const char *cmd);
 int fileio_save_to(App *a, const char *path);
+void cat_format(App *a);
 
 /* --- input.c --- */
 void input_handle_key(App *a, XKeyEvent *ev);

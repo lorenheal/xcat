@@ -1,5 +1,3 @@
-No search needed — everything is in the conversation. Here's the updated README:
-
 ```markdown
 # xcat
 

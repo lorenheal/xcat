@@ -7,14 +7,14 @@
 #include <string.h>
 
 static int alloc_color(App *a, XftColor *c, const char *name)
-{
+	{
 	if (!XftColorAllocName(a->dpy, a->visual, a->cmap, name, c))
 		return -1;
 	return 0;
-}
+	}
 
 static XftFont *open_font(App *a, const char *prefer)
-{
+	{
 	static const char *fallbacks[] =
 		{
 		"DejaVu Sans Mono:size=13",
@@ -35,10 +35,10 @@ static XftFont *open_font(App *a, const char *prefer)
 			return f;
 		}
 	return NULL;
-}
+	}
 
 void disp_layout(App *a)
-{
+	{
 	int pad = 12;
 	int btn_h = 30;
 	int btn_w = 108;
@@ -60,10 +60,10 @@ void disp_layout(App *a)
 	a->ok_r.h = btn_h;
 	a->ok_r.x = a->win_w - pad - btn_w;
 	a->ok_r.y = a->cancel_r.y;
-}
+	}
 
 void disp_ensure_pixmap(App *a)
-{
+	{
 	if (a->pm && a->pm_w == a->win_w && a->pm_h == a->win_h)
 		return;
 	if (a->draw)
@@ -75,10 +75,10 @@ void disp_ensure_pixmap(App *a)
 	a->pm_w = a->win_w;
 	a->pm_h = a->win_h;
 	a->draw = XftDrawCreate(a->dpy, a->pm, a->visual, a->cmap);
-}
+	}
 
 int disp_prefix_px(App *a, size_t line_start, size_t pos)
-{
+	{
 	size_t i = line_start;
 	int px = 0;
 	while (i < pos && i < a->len && a->text[i] != '\n')
@@ -89,10 +89,10 @@ int disp_prefix_px(App *a, size_t line_start, size_t pos)
 		i += (size_t)n;
 		}
 	return px;
-}
+	}
 
 size_t disp_pos_from_px(App *a, size_t li, int px)
-{
+	{
 	size_t i = a->lines[li];
 	size_t end = buf_line_end(a, li);
 	int acc = 0;
@@ -109,10 +109,10 @@ size_t disp_pos_from_px(App *a, size_t li, int px)
 		i += (size_t)n;
 		}
 	return end;
-}
+	}
 
 void disp_reveal_cursor(App *a)
-{
+	{
 	size_t li = buf_line_of(a, a->cursor);
 	size_t vis = (size_t)(a->text_h / a->line_h);
 	int px;
@@ -131,24 +131,24 @@ void disp_reveal_cursor(App *a)
 		a->xoff = disp_prefix_px(a, a->lines[li], a->cursor) - (a->text_w - a->char_w);
 	if (a->xoff < 0)
 		a->xoff = 0;
-}
+	}
 
 void disp_fill_rect(App *a, int x, int y, int w, int h, unsigned long pixel)
-{
+	{
 	if (w <= 0 || h <= 0)
 		return;
 	XSetForeground(a->dpy, a->gc, pixel);
 	XFillRectangle(a->dpy, a->pm, a->gc, x, y, (unsigned)w, (unsigned)h);
-}
+	}
 
 void disp_stroke_rect(App *a, int x, int y, int w, int h, unsigned long pixel)
-{
+	{
 	XSetForeground(a->dpy, a->gc, pixel);
 	XDrawRectangle(a->dpy, a->pm, a->gc, x, y, (unsigned)(w - 1), (unsigned)(h - 1));
-}
+	}
 
 void disp_draw_button(App *a, Rect r, const char *label, int hot, int primary)
-{
+	{
 	XftColor *bg = primary ? &a->col_okbg : &a->col_btn;
 	XftColor *fg = primary ? &a->col_okfg : &a->col_btnfg;
 	XGlyphInfo ext;
@@ -163,12 +163,13 @@ void disp_draw_button(App *a, Rect r, const char *label, int hot, int primary)
 	tx = r.x + (r.w - tw) / 2;
 	ty = r.y + (r.h + a->ascent - 2) / 2;
 	XftDrawStringUtf8(a->draw, fg, a->font, tx, ty, (FcChar8 *)label, (int)strlen(label));
-}
+	}
 
 void disp_draw_all(App *a)
-{
+	{
 	size_t vis, li;
 	int y;
+	int pad = 12;
 	char status[160];
 	size_t sel_a, sel_b;
 	XRectangle clip;
@@ -191,6 +192,14 @@ void disp_draw_all(App *a)
 	buf_sel_range(a, &sel_a, &sel_b);
 	for (li = a->top_line, y = a->text_y; li < a->nlines && li < a->top_line + vis; li++, y += a->line_h)
 		{
+		int gutter_w = 0;
+		if (a->show_linenos)
+			{
+			/* 6 digits + tab ≈ 8 chars */
+			gutter_w = 8 * a->char_w;
+			}
+		a->text_x = pad + gutter_w;
+		a->text_w = a->win_w - pad * 2 - gutter_w;
 		size_t start = a->lines[li];
 		size_t end = buf_line_end(a, li);
 		int x = a->text_x - a->xoff;
@@ -204,6 +213,20 @@ void disp_draw_all(App *a)
 			if (x2 > x1)
 				disp_fill_rect(a, x1, y, x2 - x1, a->line_h, a->col_sel.pixel);
 			}
+		if (a->show_linenos)
+			{
+			int li_num = (a->show_linenos == 2)
+			             ? (a->lines[li] < buf_line_end(a, li) ? (int)(li + 1) : 0)
+			             : (int)(li + 1);
+			if (li_num > 0)
+				{
+				char numbuf[16];
+				snprintf(numbuf, sizeof numbuf, "%6d ", li_num);
+				XftDrawStringUtf8(a->draw, &a->col_muted, a->font,
+				                  a->text_x - 8 * a->char_w, y + a->ascent,
+				                  (FcChar8 *)numbuf, (int)strlen(numbuf));
+				}
+			}
 		while (i < end)
 			{
 			int n = utf8_len((const unsigned char *)a->text + i, a->len - i);
@@ -214,21 +237,77 @@ void disp_draw_all(App *a)
 				char tmp[8];
 				const char *drawp = a->text + i;
 				int dn = n;
-				if (n == 1 && (unsigned char)a->text[i] < 0x20 && a->text[i] != '\t')
+
+				unsigned char c = (unsigned char)a->text[i];
+				if (n == 1)
 					{
-					tmp[0] = (char)0xC2;
-					tmp[1] = (char)0xB7;
-					drawp = tmp;
-					dn = 2;
-					}
-				else if (a->text[i] == '\t')
-					{
-					drawp = NULL;
+					if (c == '\t' && a->show_tabs)
+						{
+						drawp = "^I";
+						dn = 2;
+						cw = 2 * a->char_w;
+						}
+					else if (c < 0x20 && c != '\t' && a->show_nonprinting)
+						{
+						tmp[0] = '^';
+						tmp[1] = (char)(c | 0x40);
+						drawp = tmp;
+						dn = 2;
+						cw = 2 * a->char_w;
+						}
+					else if (c >= 0x80 && a->show_nonprinting)
+						{
+						tmp[0] = 'M';
+						tmp[1] = '-';
+						unsigned char low = c & 0x7f;
+						if (low < 0x20)
+							{
+							tmp[2] = '^';
+							tmp[3] = (char)(low | 0x40);
+							dn = 4;
+							}
+						else if (low == 0x7f)
+							{
+							tmp[2] = '^';
+							tmp[3] = '?';
+							dn = 4;
+							}
+						else
+							{
+							tmp[2] = (char)low;
+							dn = 3;
+							}
+						drawp = tmp;
+						cw = dn * a->char_w;
+						}
+					/* existing: non-printing without flag → bullet */
+					else if (c < 0x20 && c != '\t')
+						{
+						tmp[0] = (char)0xC2;
+						tmp[1] = (char)0xB7;
+						drawp = tmp;
+						dn = 2;
+						}
+					else if (c == '\t')
+						{
+						drawp = NULL;
+						}
 					}
 				if (drawp)
 					XftDrawStringUtf8(a->draw, &a->col_fg, a->font, x, y + a->ascent,
 					                  (FcChar8 *)drawp, dn);
 				}
+
+			/* show_ends: draw $ at end of line (before the \n) */
+			if (i == end - 1 && a->show_ends && a->text[i] != '\n')
+				{
+				int dollar_x = x + cw;
+				if (dollar_x < a->text_x + a->text_w)
+					XftDrawStringUtf8(a->draw, &a->col_muted, a->font,
+					                  dollar_x, y + a->ascent,
+					                  (FcChar8 *)"$", 1);
+				}
+
 			x += cw;
 			i += (size_t)n;
 			if (x > a->text_x + a->text_w)
@@ -244,16 +323,16 @@ void disp_draw_all(App *a)
 
 	XftDrawSetClip(a->draw, NULL);
 
-	{
-	size_t li_c = a->nlines ? buf_line_of(a, a->cursor) + 1 : 1;
-	size_t col = buf_col_at(a, a->cursor) + 1;
-	snprintf(status, sizeof status,
-	         "Ln %zu, Col %zu    %zu lines    %zu bytes"
-	         "          Ctrl+Enter accept    Esc cancel",
-	         li_c, col, a->nlines, a->len);
-	XftDrawStringUtf8(a->draw, &a->col_muted, a->font, a->text_x, a->status_y + a->ascent,
-	                  (FcChar8 *)status, (int)strlen(status));
-	}
+		{
+		size_t li_c = a->nlines ? buf_line_of(a, a->cursor) + 1 : 1;
+		size_t col = buf_col_at(a, a->cursor) + 1;
+		snprintf(status, sizeof status,
+		         "Ln %zu, Col %zu    %zu lines    %zu bytes"
+		         "          Ctrl+Enter accept    Esc cancel",
+		         li_c, col, a->nlines, a->len);
+		XftDrawStringUtf8(a->draw, &a->col_muted, a->font, a->text_x, a->status_y + a->ascent,
+		                  (FcChar8 *)status, (int)strlen(status));
+		}
 
 	menu_bar_draw(a);
 	find_bar_draw(a);
@@ -273,10 +352,10 @@ void disp_draw_all(App *a)
 	disp_draw_button(a, a->cancel_r, "Cancel", a->hot_cancel, 0);
 	disp_draw_button(a, a->ok_r, "OK", a->hot_ok, 1);
 	XCopyArea(a->dpy, a->pm, a->win, a->gc, 0, 0, (unsigned)a->win_w, (unsigned)a->win_h, 0, 0);
-}
+	}
 
 void disp_open_ui(App *a)
-{
+	{
 	XSetWindowAttributes attr;
 	XSizeHints hints;
 	XClassHint classh;
@@ -295,22 +374,22 @@ void disp_open_ui(App *a)
 		die("cannot open an Xft font", 2);
 	a->ascent = a->font->ascent;
 	a->line_h = a->font->ascent + a->font->descent + 2;
-	{
-	XGlyphInfo ext;
-	XftTextExtentsUtf8(a->dpy, a->font, (FcChar8 *)"M", 1, &ext);
-	a->char_w = ext.xOff > 0 ? ext.xOff : 8;
-	}
+		{
+		XGlyphInfo ext;
+		XftTextExtentsUtf8(a->dpy, a->font, (FcChar8 *)"M", 1, &ext);
+		a->char_w = ext.xOff > 0 ? ext.xOff : 8;
+		}
 	if (alloc_color(a, &a->col_fg, "#1c1914") ||
-	    alloc_color(a, &a->col_bg, "#efeae2") ||
-	    alloc_color(a, &a->col_paper, "#fbf8f2") ||
-	    alloc_color(a, &a->col_sel, "#d4e4f5") ||
-	    alloc_color(a, &a->col_caret, "#b84324") ||
-	    alloc_color(a, &a->col_muted, "#6e675c") ||
-	    alloc_color(a, &a->col_okbg, "#245c45") ||
-	    alloc_color(a, &a->col_okfg, "#f7f4ee") ||
-	    alloc_color(a, &a->col_btn, "#e4ddd0") ||
-	    alloc_color(a, &a->col_btnfg, "#1c1914") ||
-	    alloc_color(a, &a->col_line, "#cfc6b8"))
+	        alloc_color(a, &a->col_bg, "#efeae2") ||
+	        alloc_color(a, &a->col_paper, "#fbf8f2") ||
+	        alloc_color(a, &a->col_sel, "#d4e4f5") ||
+	        alloc_color(a, &a->col_caret, "#b84324") ||
+	        alloc_color(a, &a->col_muted, "#6e675c") ||
+	        alloc_color(a, &a->col_okbg, "#245c45") ||
+	        alloc_color(a, &a->col_okfg, "#f7f4ee") ||
+	        alloc_color(a, &a->col_btn, "#e4ddd0") ||
+	        alloc_color(a, &a->col_btnfg, "#1c1914") ||
+	        alloc_color(a, &a->col_line, "#cfc6b8"))
 		die("cannot allocate colours", 2);
 
 	attr.background_pixel = a->col_bg.pixel;
@@ -345,14 +424,14 @@ void disp_open_ui(App *a)
 	XSetWMHints(a->dpy, a->win, &wmh);
 	XStoreName(a->dpy, a->win, a->title);
 	XSetIconName(a->dpy, a->win, a->title);
-	{
-	XTextProperty tp;
-	if (Xutf8TextListToTextProperty(a->dpy, &a->title, 1, XUTF8StringStyle, &tp) == Success)
 		{
-		XSetWMName(a->dpy, a->win, &tp);
-		XFree(tp.value);
+		XTextProperty tp;
+		if (Xutf8TextListToTextProperty(a->dpy, &a->title, 1, XUTF8StringStyle, &tp) == Success)
+			{
+			XSetWMName(a->dpy, a->win, &tp);
+			XFree(tp.value);
+			}
 		}
-	}
 	XStoreName(a->dpy, a->win, a->title);
 	XSetIconName(a->dpy, a->win, a->title);
 
@@ -365,4 +444,4 @@ void disp_open_ui(App *a)
 		}
 	XMapRaised(a->dpy, a->win);
 	XFlush(a->dpy);
-}   
+	}

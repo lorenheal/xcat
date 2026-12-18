@@ -64,6 +64,7 @@ void help(char *, const char *, char *);
 void nhelp(const char *, const Option *);
 void getopthelp(const char *optstring);
 int getopttablesize(const Option *opttable);
+void gen_test_bash(const char *progname, const Option *opttable);
 
 
 void diagnose(enum severity sev, unsigned area, const char *where, int line, int col, const char *fmt, ...);
@@ -75,7 +76,7 @@ char *debug_optstring(void);
 void debug_usage(void);
 
 char *buildOptString(const Option *);
-struct option *buildLongOptions(const Option *table, int *nlong);
+struct option *buildLongOptions(const Option *table, int *nlong, int max);
 
 
 #endif /* HELP_INCLUDE */
